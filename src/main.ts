@@ -2,6 +2,7 @@
 // before any other module is evaluated, so modules that read process.env at import time (e.g. the
 // webhook Worker's @Processor connection) see the configured values rather than pre-dotenv defaults.
 import './config/load-env';
+import * as fs from 'fs';
 import { NestFactory } from '@nestjs/core';
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -220,6 +221,14 @@ async function bootstrap() {
   // must be started before it, not from DockerService.onModuleInit (see the helper).
   await prestartBuiltinDatabase();
 
+  // Direct TLS (equivalente a `-b ssl://...` de Rails/Puma): si SSL_KEY_PATH y SSL_CERT_PATH
+  // están definidos, Nest crea un servidor HTTPS directamente — sin reverse proxy. Socket.IO se
+  // monta sobre el mismo servidor (WSS) vía el WebSocketAdapter.
+  const sslKeyPath = process.env.SSL_KEY_PATH?.trim();
+  const sslCertPath = process.env.SSL_CERT_PATH?.trim();
+  const httpsOptions =
+    sslKeyPath && sslCertPath ? { key: fs.readFileSync(sslKeyPath), cert: fs.readFileSync(sslCertPath) } : undefined;
+
   // Disable Nest's default body parser so we can set an explicit size cap below. Framework lines
   // (route mapping, unhandled-exception stacks) go through the app logger so LOG_LEVEL, LOG_FORMAT and
   // the request id apply to them too.
@@ -231,6 +240,7 @@ async function bootstrap() {
     bodyParser: false,
     logger: createLogger('Nest'),
     forceCloseConnections: true,
+    httpsOptions,
   });
   appInstance = app;
 
